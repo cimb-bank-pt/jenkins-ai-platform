@@ -23,4 +23,9 @@ if grep -nE '\*\.[a-zA-Z]' Jenkinsfile-* */Jenkinsfile-* $(find pipelines shared
   echo "FAIL  spread operator (*.) is not supported in Jenkins pipelines"; exit 1
 fi
 echo "ok    no spread operator"
+# Settings blocks run with DELEGATE_FIRST on a map: `params.` / `env.` inside them read map keys (null).
+if awk '/servicePipeline .*\{$/,/^    \}$/' Jenkinsfile-* */Jenkinsfile-cloudrun-service-build | grep -nE '(params|env)\.'; then
+  echo "FAIL  params./env. inside a settings block (read them into local variables first)"; exit 1
+fi
+echo "ok    no params/env inside settings blocks"
 groovy tests/groovy/FlowTest.groovy .

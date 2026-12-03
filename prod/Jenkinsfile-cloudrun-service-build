@@ -49,11 +49,13 @@ node('athena-aiplatform-nonprod') {
     checkout scm
 
     def servicePipeline = load 'pipelines/cloudrun/servicePipeline.groovy'
+    // Read the parameters here: inside the settings block, `params` would be the settings map key.
     def registryRepo = params.targetRegistryRepo ?: 'devx-cimb-ct-poc/athena-docker-repo'
+    def configRepoUrl = params.targetConfigRepo ?: 'https://github.com/rdxtremeity-1/cloudrun-athena-prod.git'
 
     servicePipeline 'athena-aiplatform-nonprod', 'prod', params ?: [:], {
         dockerPushRegistry = [name: 'asia-southeast2-docker.pkg.dev', provider: 'gcp', repo: registryRepo]
-        configRepo = [url: params.targetConfigRepo ?: 'https://github.com/rdxtremeity-1/cloudrun-athena-prod.git']
+        configRepo = [url: configRepoUrl]
         controlTower = [
             apiUrl: 'https://cimb-tower-api-66036035638.asia-southeast2.run.app',
             gateMode: 'enforce'

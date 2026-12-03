@@ -56,7 +56,12 @@ node('athena-aiplatform-nonprod') {
     checkout scm
 
     def servicePipeline = load 'pipelines/cloudrun/servicePipeline.groovy'
+    // Read the parameters here. Inside the settings block below, names are looked up in the
+    // settings map first, so `params` there would be the (missing) map key, not the job parameters.
     def registryRepo = params.targetRegistryRepo ?: 'devx-cimb-ct-poc/athena-docker-repo'
+    def iast = (params.installIASTSeeker as String) == 'true'
+    def iastRepository = params.IASTSeekerRepository ?: "https://asia-southeast2-python.pkg.dev/${registryRepo.split('/')[0]}/iast-seeker-python/simple/"
+    def configRepoUrl = params.targetConfigRepo ?: 'https://github.com/rdxtremeity-1/cloudrun-athena-dev.git'
 
     servicePipeline 'athena-aiplatform-nonprod', 'dev', params ?: [:], {
         // The bank uses heroku/builder:24. The Athena agents carry project.toml for Google's builder.
@@ -64,10 +69,10 @@ node('athena-aiplatform-nonprod') {
         dockerPushRegistry = [name: 'asia-southeast2-docker.pkg.dev', provider: 'gcp', repo: registryRepo]
         dockerRegistries = [[name: 'asia-southeast2-docker.pkg.dev', provider: 'gcp']]
 
-        installIASTSeeker = (params.installIASTSeeker as String) == 'true'
-        IASTSeekerRepository = params.IASTSeekerRepository ?: "https://asia-southeast2-python.pkg.dev/${registryRepo.split('/')[0]}/iast-seeker-python/simple/"
+        installIASTSeeker = iast
+        IASTSeekerRepository = iastRepository
 
-        configRepo = [url: params.targetConfigRepo ?: 'https://github.com/rdxtremeity-1/cloudrun-athena-dev.git']
+        configRepo = [url: configRepoUrl]
 
         controlTower = [
             apiUrl: 'https://cimb-tower-api-66036035638.asia-southeast2.run.app',
