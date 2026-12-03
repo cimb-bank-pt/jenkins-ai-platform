@@ -26,6 +26,8 @@ class Settings:
     dev_machine: str = ""
     # Build id or URL, stored by Control Tower with each record.
     pipeline_run_id: str | None = None
+    # Deploy pipeline name, stored with the gate record (Jenkins: the job name).
+    pipeline_name: str = "athena-deploy"
     # Print the requests and cloud commands; call nothing.
     dry_run: bool = False
 
@@ -39,6 +41,7 @@ class Settings:
             impersonate_sa=environ.get("CT_IMPERSONATE_SA", ""),
             dev_machine=environ.get("CT_DEV_MACHINE", ""),
             pipeline_run_id=environ.get("PIPELINE_RUN_ID") or None,
+            pipeline_name=environ.get("PIPELINE_NAME") or "athena-deploy",
             dry_run=environ.get("DRY_RUN", "0") == "1",
         )
         if settings.gate_mode not in GATE_MODES:

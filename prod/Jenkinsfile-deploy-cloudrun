@@ -1,0 +1,65 @@
+@Library('shared-library') _
+
+// PRODUCTION deploy entry (bank structure, GitHub as the code host). A merge to main on
+// cloudrun-athena-prod deploys each changed app, gated by Control Tower:
+// the new revision gets 0% of the traffic, and Control Tower switches it only after the eval
+// and the sanity checks pass.
+//
+// Webhook: GitHub "push" event on cloudrun-athena-prod -> Cloud Run webhook relay (checks the
+// GitHub signature) -> Jenkins Generic Webhook Trigger, URL ?token=<job name>.
+
+properties([
+    buildDiscarder(logRotator(daysToKeepStr: '10', numToKeepStr: '30')),
+    // Two merges close together must not deploy over each other.
+    disableConcurrentBuilds(),
+    parameters([
+        string(name: 'commit_hash', defaultValue: '', description: 'Enter a commit hash to deploy a specific version. If empty, the latest commit from the webhook will be used.'),
+        string(name: 'projectId', defaultValue: 'devx-cimb-ct-poc', description: 'GCP Project ID for deployment'),
+        string(name: 'configRepoUrl', defaultValue: 'https://github.com/rdxtremeity-1/cloudrun-athena-prod.git', description: 'The Git repository containing the service configurations for this environment.'),
+        string(name: 'parkingImage', defaultValue: 'asia-southeast2-docker.pkg.dev/devx-cimb-ct-poc/athena-docker-repo/athena-parking@sha256:15e22b193cd85395f94a98815b691b0bbc83cd347483f546511e34bea39e1631', description: 'First production deploy only: the parking image (by digest) that holds the traffic until Control Tower allows the switch.')
+    ]),
+    pipelineTriggers([
+        GenericTrigger(
+            genericVariables: [
+                [key: 'ref', value: '$.ref'],
+                [key: 'commit', value: '$.after'],
+                [key: 'refDeleted', value: '$.deleted'],
+                [key: 'webhookConfigRepoUrl', value: '$.repository.clone_url']
+            ],
+            genericHeaderVariables: [
+                [key: 'X-GitHub-Event', regexpFilter: '']
+            ],
+            causeString: 'Triggered by merge to main in config repo',
+            token: env.JOB_NAME,
+            printContributedVariables: true,
+            printPostContent: false,
+            // A push to main, never a branch delete.
+            regexpFilterText: '$x_github_event-$refDeleted-$ref',
+            regexpFilterExpression: '^push-false-refs/heads/main$'
+        )
+    ])
+])
+
+// The deploy agent runs as ct-deploy-prod: it may read IAM, deploy to Cloud Run and ask
+// Control Tower, but it cannot build or push images.
+node('athena-deploy-prod') {
+    checkout scm
+
+    def cloudRunDeployPipeline = load 'pipelines/cloudrun/cloudRunDeployPipeline.groovy'
+
+    timeout(time: 60, unit: 'MINUTES') {  // the eval wait alone may take up to 45 minutes
+        cloudRunDeployPipeline([
+            environment: 'prod',
+            projectId: params.projectId ?: 'devx-cimb-ct-poc',
+            region: 'asia-southeast2',
+            configRepoUrl: params.configRepoUrl ?: 'https://github.com/rdxtremeity-1/cloudrun-athena-prod.git',
+            credentialsId: 'github-token',
+            commit_hash: params.commit_hash,
+            parkingImage: params.parkingImage,
+            controlTower: [
+                apiUrl: 'https://cimb-tower-api-66036035638.asia-southeast2.run.app',
+                gateMode: 'enforce'
+            ]
+        ])
+    }
+}

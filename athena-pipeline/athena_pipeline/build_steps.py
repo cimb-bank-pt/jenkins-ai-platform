@@ -10,14 +10,10 @@ import hashlib
 from pathlib import Path
 
 from athena_pipeline import inputs
-from athena_pipeline.control_tower import CommitDecision, ControlTowerClient
+from athena_pipeline.control_tower import Blocked, CommitDecision, ControlTowerClient
 from athena_pipeline.gcloud import gcloud
 from athena_pipeline.run_state import RunState
 from athena_pipeline.settings import Settings
-
-
-class Blocked(Exception):
-    """Control Tower said no. The pipeline must stop (enforce mode)."""
 
 
 def check_commit(

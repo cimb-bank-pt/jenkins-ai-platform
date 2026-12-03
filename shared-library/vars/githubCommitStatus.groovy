@@ -17,7 +17,8 @@ def call(Map args) {
         target_url: env.BUILD_URL ?: ''
     ])
     writeFile file: '.commit-status.json', text: payload
-    withCredentials([string(credentialsId: args.credentialsId ?: 'github-token', variable: 'GITHUB_TOKEN')]) {
+    withCredentials([usernamePassword(credentialsId: args.credentialsId ?: 'github-token',
+                                      usernameVariable: 'GITHUB_USER', passwordVariable: 'GITHUB_TOKEN')]) {
         def code = sh(returnStdout: true, script: """
             set +x
             curl -s -o /dev/null -w '%{http_code}' -X POST \\

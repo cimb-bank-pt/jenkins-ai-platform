@@ -10,7 +10,8 @@ def call(Map config = [:]) {
     if (!(config.imageDigest ==~ /sha256:[0-9a-f]{64}/)) {
         error("cloudrunPrPipeline: imageDigest must be sha256:<64 hex> (got '${config.imageDigest}')")
     }
-    withCredentials([string(credentialsId: config.credentialsId ?: 'github-token', variable: 'GITHUB_TOKEN')]) {
+    withCredentials([usernamePassword(credentialsId: config.credentialsId ?: 'github-token',
+                                      usernameVariable: 'GITHUB_USER', passwordVariable: 'GITHUB_TOKEN')]) {
         withEnv([
             "IMAGE_REF=${config.dockerPushRegistry.name}/${config.dockerPushRegistry.repo}/${config.imageName ?: config.appName}@${config.imageDigest}",
             "APP_NAME=${config.appName}",

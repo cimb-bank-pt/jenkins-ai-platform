@@ -21,11 +21,22 @@ class ControlTowerError(Exception):
     """Control Tower could not be reached, or it refused the request."""
 
 
+class Blocked(Exception):
+    """Control Tower said no. The pipeline must stop (enforce mode)."""
+
+
 @dataclass(frozen=True)
 class Check:
     name: str
     passed: bool
     message: str = ""
+
+
+def _checks(body: dict[str, Any]) -> list[Check]:
+    return [
+        Check(c["name"], bool(c.get("passed")), c.get("message") or "")
+        for c in body.get("checks") or []
+    ]
 
 
 @dataclass(frozen=True)
@@ -48,11 +59,34 @@ class CommitDecision:
             check_id=body.get("check_id"),
             image_digest=body.get("image_digest"),
             reason=body.get("reason") or "see checks",
-            checks=[
-                Check(c["name"], bool(c.get("passed")), c.get("message") or "")
-                for c in body.get("checks") or []
-            ],
+            checks=_checks(body),
             raw=body,
+        )
+
+
+@dataclass(frozen=True)
+class GateDecision:
+    """Control Tower's answer to "may this image be deployed, with this identity and roles?"."""
+
+    allowed: bool
+    request_id: str  # also the release id; the revision name carries its first 8 hex
+    reason: str
+    checks: list[Check]
+    deploy_token: str | None  # single use: the deploy report must carry it
+    token_expires_at: str | None
+    otel_attributes: str  # "k=v,k=v" for OTEL_RESOURCE_ATTRIBUTES (release, agent, tier, ...)
+
+    @classmethod
+    def from_response(cls, body: dict[str, Any]) -> "GateDecision":
+        otel = body.get("otel_resource_attributes") or {}
+        return cls(
+            allowed=body.get("decision") == "allowed",
+            request_id=body.get("request_id", ""),
+            reason=body.get("reason") or "see checks",
+            checks=_checks(body),
+            deploy_token=body.get("deploy_token"),
+            token_expires_at=body.get("token_expires_at"),
+            otel_attributes=",".join(f"{key}={value}" for key, value in otel.items()),
         )
 
 
@@ -63,11 +97,14 @@ class ControlTowerClient:
         self._settings = settings
         self._http = http or httpx.Client(timeout=60)
 
+    # ----- build pipeline ----------------------------------------------------
+
     def check_commit(
         self, *, source_repo: str, environment: str, commit_id: str, git_ref: str | None
     ) -> CommitDecision | None:
         """Ask before a build. Returns None in a dry run."""
-        answer = self._post(
+        answer = self._call(
+            "POST",
             "/commit-checks",
             "commit check",
             {
@@ -92,7 +129,8 @@ class ControlTowerClient:
         eval_cases_sha256: str | None,
     ) -> dict[str, Any] | None:
         """Report what the build made. Control Tower refuses it without an allowed commit check."""
-        return self._post(
+        return self._call(
+            "POST",
             "/builds",
             "build report",
             {
@@ -107,15 +145,76 @@ class ControlTowerClient:
             },
         )
 
-    def _post(self, path: str, what: str, body: dict[str, Any]) -> dict[str, Any] | None:
+    # ----- deploy pipeline ---------------------------------------------------
+
+    def ask_gate(self, body: dict[str, Any], idempotency_key: str) -> GateDecision | None:
+        """Ask before a deploy. The same key gets the same answer: a re-run does not ask twice."""
+        answer = self._call(
+            "POST", "/gate-requests", "gate request", body, {"Idempotency-Key": idempotency_key}
+        )
+        return None if answer is None else GateDecision.from_response(answer)
+
+    def report_deploy(
+        self, *, deploy_token: str, result: str, deploy_url: str | None, runtime: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        """Report the deploy (succeeded | failed). Control Tower then starts the eval."""
+        return self._call(
+            "POST",
+            "/deployments",
+            "deploy report",
+            {
+                "deploy_token": deploy_token,
+                "result": result,
+                "deploy_url": deploy_url,
+                "runtime": runtime,
+            },
+        )
+
+    def release(self, release_id: str) -> dict[str, Any] | None:
+        """The release state and what comes next (switch, done, stop, kick_eval, wait)."""
+        return self._call("GET", f"/releases/{release_id}", "release status")
+
+    def kick_eval(self, release_id: str) -> dict[str, Any] | None:
+        return self._call("POST", f"/releases/{release_id}/eval:kick", "eval kick")
+
+    def report_traffic(
+        self, release_id: str, *, switch_token: str, result: str, observed: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        """Report the production traffic switch, with what Cloud Run shows now."""
+        return self._call(
+            "POST",
+            f"/releases/{release_id}/traffic",
+            "traffic report",
+            {
+                "switch_token": switch_token,
+                "result": result,
+                "observed": observed,
+            },
+        )
+
+    # ----- transport ---------------------------------------------------------
+
+    def _call(
+        self,
+        method: str,
+        path: str,
+        what: str,
+        body: dict[str, Any] | None = None,
+        headers: dict[str, str] | None = None,
+    ) -> dict[str, Any] | None:
         base = self._settings.ct_api_url.rstrip("/") or "<CT_API_URL>"
         url = f"{base}{MACHINE_API}{path}"
         if self._settings.dry_run:
-            print(f"   + POST {url}")
-            print(textwrap.indent(json.dumps(body, indent=2), "     "))
+            print(
+                f"   + {method} {url} {' '.join(f'{k}: {v}' for k, v in (headers or {}).items())}"
+            )
+            if body is not None:
+                print(textwrap.indent(json.dumps(body, indent=2), "     "))
             return None
         try:
-            response = self._http.post(url, json=body, headers=self._auth_headers())
+            response = self._http.request(
+                method, url, json=body, headers={**self._auth_headers(), **(headers or {})}
+            )
         except httpx.HTTPError as error:
             raise ControlTowerError(f"{what}: Control Tower is not reachable ({error})") from error
         if response.status_code not in (200, 201):

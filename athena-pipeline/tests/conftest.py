@@ -10,19 +10,28 @@ DIGEST = "sha256:" + "b" * 64
 
 
 class FakeControlTower:
-    """Answers Control Tower calls from a script and records every request."""
+    """Answers Control Tower calls from a script and records every request.
 
-    def __init__(self, answers: dict[str, httpx.Response]) -> None:
+    An answer is one response, or a list of responses given in order (the last one repeats).
+    """
+
+    def __init__(self, answers: dict[str, httpx.Response | list[httpx.Response]]) -> None:
         self.answers = answers
         self.requests: list[httpx.Request] = []
         self.client = httpx.Client(transport=httpx.MockTransport(self._handle))
 
     def _handle(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
-        return self.answers.get(request.url.path, httpx.Response(404, json={"code": "not_found"}))
+        answer = self.answers.get(request.url.path, httpx.Response(404, json={"code": "not_found"}))
+        if isinstance(answer, list):
+            answer = answer.pop(0) if len(answer) > 1 else answer[0]
+        return httpx.Response(answer.status_code, content=answer.content, headers=answer.headers)
 
     def body(self, index: int = -1) -> dict:
         return json.loads(self.requests[index].content)
+
+    def calls_to(self, path: str) -> list[httpx.Request]:
+        return [r for r in self.requests if r.url.path == path]
 
 
 @pytest.fixture
@@ -33,7 +42,13 @@ def pipeline_env(monkeypatch: pytest.MonkeyPatch, tmp_path) -> Callable[..., Non
         monkeypatch.setenv("CT_API_URL", CT_URL)
         monkeypatch.setenv("CT_STATE_DIR", str(tmp_path / ".ct"))
         monkeypatch.setenv("CT_DEV_MACHINE", "ct-build@test")
-        for key in ("CT_GATE_MODE", "DRY_RUN", "PIPELINE_RUN_ID", "CT_IMPERSONATE_SA"):
+        for key in (
+            "CT_GATE_MODE",
+            "DRY_RUN",
+            "PIPELINE_RUN_ID",
+            "PIPELINE_NAME",
+            "CT_IMPERSONATE_SA",
+        ):
             monkeypatch.delenv(key, raising=False)
         for key, value in extra.items():
             if value is None:

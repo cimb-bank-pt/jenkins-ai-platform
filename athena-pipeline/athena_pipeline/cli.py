@@ -4,6 +4,10 @@
     athena report-build  --env dev --app aix-agent-greeter --commit <40 hex> --tag staging-v1.0.0
                          --image <registry>/<app>:<tag> --cases-bucket <bucket>
                          [--cases evals/cases.yaml]
+    athena check-deploy  --env dev --app aix-agent-greeter --config-dir config
+                         [--config-commit <sha>]
+    athena deploy        --env dev --app aix-agent-greeter --config-dir config
+                         [--parking-image <registry>/parking@sha256:...]
 
 Exit codes: 0 done, 1 bad input, 2 Control Tower said no, 3 Control Tower refused or
 could not be asked. In advisory mode (CT_GATE_MODE=advisory) 2 and 3 become a warning.
@@ -15,9 +19,8 @@ from pathlib import Path
 
 import httpx
 
-from athena_pipeline import build_steps
-from athena_pipeline.build_steps import Blocked
-from athena_pipeline.control_tower import ControlTowerClient, ControlTowerError
+from athena_pipeline import build_steps, deploy_steps
+from athena_pipeline.control_tower import Blocked, ControlTowerClient, ControlTowerError
 from athena_pipeline.gcloud import GcloudError
 from athena_pipeline.inputs import BadInput
 from athena_pipeline.settings import Settings
@@ -66,6 +69,28 @@ def _report_build(args: argparse.Namespace, ct: ControlTowerClient, settings: Se
     )
 
 
+def _check_deploy(args: argparse.Namespace, ct: ControlTowerClient, settings: Settings) -> None:
+    deploy_steps.check_deploy(
+        ct,
+        settings,
+        env=args.env,
+        app=args.app,
+        config_dir=Path(args.config_dir),
+        config_commit=args.config_commit,
+    )
+
+
+def _deploy(args: argparse.Namespace, ct: ControlTowerClient, settings: Settings) -> None:
+    deploy_steps.deploy(
+        ct,
+        settings,
+        env=args.env,
+        app=args.app,
+        config_dir=Path(args.config_dir),
+        parking_image=args.parking_image,
+    )
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="athena", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -86,13 +111,44 @@ def _parser() -> argparse.ArgumentParser:
     report.add_argument("--cases", default="evals/cases.yaml", help="the eval cases file")
     report.add_argument("--cases-bucket", required=True, help="bucket for the eval cases")
     report.set_defaults(run=_report_build)
+
+    gate = commands.add_parser(
+        "check-deploy", help="read the live IAM and ask the Control Tower gate before a deploy"
+    )
+    _target(gate)
+    gate.add_argument("--config-commit", help="the config repository commit being deployed")
+    gate.set_defaults(run=_check_deploy)
+
+    deploy = commands.add_parser(
+        "deploy", help="deploy the allowed revision, report it, wait for Control Tower"
+    )
+    _target(deploy)
+    deploy.add_argument(
+        "--parking-image",
+        default="",
+        help="first production deploy only: the parking image, by digest",
+    )
+    deploy.set_defaults(run=_deploy)
     return parser
 
 
 def _common(command: argparse.ArgumentParser) -> None:
+    _env_and_app(command)
+    command.add_argument("--commit", required=True, help="the full 40-character Git commit ID")
+
+
+def _target(command: argparse.ArgumentParser) -> None:
+    _env_and_app(command)
+    command.add_argument(
+        "--config-dir",
+        required=True,
+        help="the checked-out config repository (cloudrun-athena-<env>)",
+    )
+
+
+def _env_and_app(command: argparse.ArgumentParser) -> None:
     command.add_argument("--env", required=True, choices=["dev", "uat", "prod"])
     command.add_argument("--app", required=True, help="for example aix-agent-greeter")
-    command.add_argument("--commit", required=True, help="the full 40-character Git commit ID")
 
 
 def _fail(code: int, message: str) -> int:
