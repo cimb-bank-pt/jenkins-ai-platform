@@ -14,7 +14,7 @@ properties([
         string(name: 'appFullVersion', defaultValue: '', description: 'The tag to build, e.g. 1.1.0-dev.'),
         booleanParam(name: 'multiApp', defaultValue: false, description: 'One image, several app folders in the config repo.'),
         string(name: 'appNames', defaultValue: '', description: 'Comma-separated app folders for multiApp.'),
-        string(name: 'targetConfigRepo', defaultValue: 'https://github.com/rdxtremeity-1/cloudrun-athena-dev.git', description: 'Config repository for the image PR.'),
+        string(name: 'targetConfigRepo', defaultValue: 'https://github.com/cimb-bank-pt/cloudrun-athena-dev.git', description: 'Config repository for the image PR.'),
         string(name: 'targetRegistryRepo', defaultValue: 'devx-cimb-ct-poc/athena-docker-repo', description: 'Artifact Registry path (project/repo).'),
         booleanParam(name: 'installIASTSeeker', defaultValue: false, description: 'Add the IAST Seeker agent to the build.'),
         string(name: 'IASTSeekerRepository', defaultValue: '', description: 'IAST Seeker package index (blank = default).')
@@ -61,7 +61,7 @@ node('athena-aiplatform-nonprod') {
     def registryRepo = params.targetRegistryRepo ?: 'devx-cimb-ct-poc/athena-docker-repo'
     def iast = (params.installIASTSeeker as String) == 'true'
     def iastRepository = params.IASTSeekerRepository ?: "https://asia-southeast2-python.pkg.dev/${registryRepo.split('/')[0]}/iast-seeker-python/simple/"
-    def configRepoUrl = params.targetConfigRepo ?: 'https://github.com/rdxtremeity-1/cloudrun-athena-dev.git'
+    def configRepoUrl = params.targetConfigRepo ?: 'https://github.com/cimb-bank-pt/cloudrun-athena-dev.git'
 
     servicePipeline 'athena-aiplatform-nonprod', 'dev', params ?: [:], {
         // The bank uses heroku/builder:24. The Athena agents carry project.toml for Google's builder.

@@ -13,7 +13,7 @@ properties([
     parameters([
         string(name: 'commit_hash', defaultValue: '', description: 'Enter a commit hash to deploy a specific version. If empty, the latest commit from the webhook will be used.'),
         string(name: 'projectId', defaultValue: 'devx-cimb-ct-poc', description: 'GCP Project ID for deployment'),
-        string(name: 'configRepoUrl', defaultValue: 'https://github.com/rdxtremeity-1/cloudrun-athena-dev.git', description: 'The Git repository containing the service configurations for this environment.')
+        string(name: 'configRepoUrl', defaultValue: 'https://github.com/cimb-bank-pt/cloudrun-athena-dev.git', description: 'The Git repository containing the service configurations for this environment.')
     ]),
     pipelineTriggers([
         GenericTrigger(
@@ -49,7 +49,7 @@ node('athena-deploy-nonprod') {
             environment: 'dev',
             projectId: params.projectId ?: 'devx-cimb-ct-poc',
             region: 'asia-southeast2',
-            configRepoUrl: params.configRepoUrl ?: 'https://github.com/rdxtremeity-1/cloudrun-athena-dev.git',
+            configRepoUrl: params.configRepoUrl ?: 'https://github.com/cimb-bank-pt/cloudrun-athena-dev.git',
             credentialsId: 'github-token',
             commit_hash: params.commit_hash,
             controlTower: [

@@ -15,7 +15,7 @@ properties([
     parameters([
         string(name: 'commit_hash', defaultValue: '', description: 'Enter a commit hash to deploy a specific version. If empty, the latest commit from the webhook will be used.'),
         string(name: 'projectId', defaultValue: 'devx-cimb-ct-poc', description: 'GCP Project ID for deployment'),
-        string(name: 'configRepoUrl', defaultValue: 'https://github.com/rdxtremeity-1/cloudrun-athena-prod.git', description: 'The Git repository containing the service configurations for this environment.'),
+        string(name: 'configRepoUrl', defaultValue: 'https://github.com/cimb-bank-pt/cloudrun-athena-prod.git', description: 'The Git repository containing the service configurations for this environment.'),
         string(name: 'parkingImage', defaultValue: 'asia-southeast2-docker.pkg.dev/devx-cimb-ct-poc/athena-docker-repo/athena-parking@sha256:15e22b193cd85395f94a98815b691b0bbc83cd347483f546511e34bea39e1631', description: 'First production deploy only: the parking image (by digest) that holds the traffic until Control Tower allows the switch.')
     ]),
     pipelineTriggers([
@@ -52,7 +52,7 @@ node('athena-deploy-prod') {
             environment: 'prod',
             projectId: params.projectId ?: 'devx-cimb-ct-poc',
             region: 'asia-southeast2',
-            configRepoUrl: params.configRepoUrl ?: 'https://github.com/rdxtremeity-1/cloudrun-athena-prod.git',
+            configRepoUrl: params.configRepoUrl ?: 'https://github.com/cimb-bank-pt/cloudrun-athena-prod.git',
             credentialsId: 'github-token',
             commit_hash: params.commit_hash,
             parkingImage: params.parkingImage,

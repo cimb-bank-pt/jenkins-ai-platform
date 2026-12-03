@@ -11,7 +11,7 @@ properties([
         string(name: 'appFullVersion', defaultValue: '', description: 'The production tag, e.g. 1.1.0.'),
         booleanParam(name: 'multiApp', defaultValue: false, description: 'One image, several app folders in the config repo.'),
         string(name: 'appNames', defaultValue: '', description: 'Comma-separated app folders for multiApp.'),
-        string(name: 'targetConfigRepo', defaultValue: 'https://github.com/rdxtremeity-1/cloudrun-athena-prod.git', description: 'Config repository for the image PR.'),
+        string(name: 'targetConfigRepo', defaultValue: 'https://github.com/cimb-bank-pt/cloudrun-athena-prod.git', description: 'Config repository for the image PR.'),
         string(name: 'targetRegistryRepo', defaultValue: 'devx-cimb-ct-poc/athena-docker-repo', description: 'Artifact Registry path (project/repo).')
     ]),
     pipelineTriggers([
@@ -51,7 +51,7 @@ node('athena-aiplatform-nonprod') {
     def servicePipeline = load 'pipelines/cloudrun/servicePipeline.groovy'
     // Read the parameters here: inside the settings block, `params` would be the settings map key.
     def registryRepo = params.targetRegistryRepo ?: 'devx-cimb-ct-poc/athena-docker-repo'
-    def configRepoUrl = params.targetConfigRepo ?: 'https://github.com/rdxtremeity-1/cloudrun-athena-prod.git'
+    def configRepoUrl = params.targetConfigRepo ?: 'https://github.com/cimb-bank-pt/cloudrun-athena-prod.git'
 
     servicePipeline 'athena-aiplatform-nonprod', 'prod', params ?: [:], {
         dockerPushRegistry = [name: 'asia-southeast2-docker.pkg.dev', provider: 'gcp', repo: registryRepo]
