@@ -14,7 +14,8 @@ class BankSteps {
 
 def run(File root, Map s) {
     def calls = []
-    def env = [WORKSPACE: '/ws', BUILD_URL: 'http://j/1', JOB_NAME: 'cloudrun-deploy-dev'] + (s.env ?: [:])
+    def env = [WORKSPACE: '/ws', BUILD_URL: 'http://j/1', JOB_NAME: 'cloudrun-deploy-dev'] +
+              (s.noCommit ? [:] : [commit: 'c0ffee']) + (s.env ?: [:])
     def b = new Binding()
     def currentBuild = [result: null]
     b.env = env
@@ -109,5 +110,12 @@ r = run(root, [envName: 'prod', parking: 'reg/parking@sha256:' + 'c' * 64, chang
 check('production: checkout of the webhook commit, deploy with the parking image',
       r.calls.contains('checkout feedbeef') &&
       r.calls.contains('athena deploy --env prod --app aix-agent-greeter2 --config-dir \'/ws/config\' --parking-image \'reg/parking@sha256:' + 'c' * 64 + '\''), r)
+
+// 7. A manual run without commit_hash (the first run registers the trigger) deploys nothing
+r = run(root, [changed: ['aix-agent-greeter2/service.yaml'], files: ['aix-agent-greeter2/service.yaml'],
+               manifests: ['aix-agent-greeter2/service.yaml': pinned], gate: 'allowed', noCommit: true])
+check('manual run without commit_hash: no checkout, nothing deployed, no status',
+      !r.calls.any { it.startsWith('checkout') || it.startsWith('athena') || it.startsWith('bank') || it.startsWith('status') } &&
+      r.failure == null && r.calls[-1] == 'cleanWs', r)
 
 System.exit(failures)

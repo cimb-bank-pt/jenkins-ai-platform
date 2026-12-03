@@ -15,6 +15,12 @@ return { String agentLabel, String pipelineEnvironment, Map params, body ->
     body.delegate = pipelineParams
     body()
 
+    if (!env.appName?.trim() || !env.appFullVersion?.trim()) {
+        // For example the first run of the job, which only registers the webhook trigger.
+        echo 'No app and no tag: nothing to build.'
+        return
+    }
+
     def buildPackPipeline = load 'pipelines/build/BuildPackPipeline.groovy'
     def cloudrunPrPipeline = load 'pipelines/pr/cloudrun.groovy'
 

@@ -54,6 +54,9 @@ merge of the image PR on cloudrun-athena-dev ──GitHub webhook──▶ relay
         └─ trigger, job, listener, worker pool, CREMA, scheduler   bank steps, unchanged
      └─ GitHub status on the config commit, cleanWs
 ```
+A manual run deploys only the `commit_hash` it gets; without one it deploys nothing (the first
+run of a job only registers its trigger). The build jobs likewise build nothing without a tag.
+
 Only `service.yaml` (with `agentengine.yaml`, `ragengine.yaml`) goes through the gate. The other
 bank steps (Eventarc triggers, jobs, Pub/Sub, worker pools, CREMA, scheduler) run as the bank
 wrote them, **without** a Control Tower check.

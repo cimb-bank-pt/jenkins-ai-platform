@@ -16,6 +16,8 @@
 //   - The webhook may only name the configured config repository.
 //   - A commit with [skip ci] deploys nothing (the IaC pipeline writes manifests with it).
 //   - aix-infra-* folders (platform services) are not deployed here.
+//   - A manual run deploys only the commit_hash it is given. Without one (for example the
+//     first run, which registers the webhook trigger), it deploys nothing.
 def call(Map params) {
     def reconcilers = load 'pipelines/cloudrun/reconcilers.groovy'
     def controlTower = params.controlTower
@@ -40,7 +42,12 @@ def call(Map params) {
                     error("The webhook names ${env.webhookConfigRepoUrl}; this job deploys only ${configRepoUrl}.")
                 }
                 def checkoutCommit = present(params.commit_hash) ? params.commit_hash :
-                                     present(env.commit) ? env.commit : 'main'
+                                     present(env.commit) ? env.commit : null
+                if (!checkoutCommit) {
+                    echo "No webhook commit and no commit_hash: nothing to deploy. " +
+                         "(A manual run needs commit_hash; this run only refreshed the job's trigger and parameters.)"
+                    return
+                }
                 echo "Checking out commit: ${checkoutCommit} from ${configRepoUrl}"
                 dir('config') {
                     checkout([
@@ -53,6 +60,9 @@ def call(Map params) {
             }
 
             stage('Analyze Changes and Deploy') {
+                if (!configCommit) {
+                    return  // nothing checked out (see above)
+                }
                 dir('config') {
                     sh "gcloud config set project ${env.PROJECT_ID}"
                     def message = sh(script: 'git log -1 --format=%B', returnStdout: true)
