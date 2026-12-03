@@ -1,0 +1,83 @@
+# aix-agent-greeter2 (dev). The DEPLOY pipeline (deploy-release.sh)
+# applies a rendered copy of this file, only after the Control Tower gate allows it.
+# The image changes only through an image PR from the BUILD pipeline, which pins
+# the digest that Control Tower recorded. The identity and the LiteLLM key secret
+# come from the agent's Terraform (iac/terraform/agents/greeter2/dev, Control Tower
+# stage 8).
+#
+# Identity: agt-greeter2-dev, the agent's own account, with no model access. All
+# model calls go through aix-infra-litellm with the agent's own virtual key.
+# Access (POC): ingress "all" with Cloud Run IAM (callers need run.invoker),
+# because there is no internal HTTPS load balancer in the test project. Target
+# (pack 04): ingress internal + default URL disabled, callers via the internal LB.
+# All egress goes through the VPC connector, so the call to aix-infra-litellm
+# (internal ingress) counts as internal traffic.
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: aix-agent-greeter2
+  labels:
+    cloud.googleapis.com/location: asia-southeast2
+    team: athena-ai
+    environment: dev
+  annotations:
+    run.googleapis.com/ingress: all
+spec:
+  template:
+    metadata:
+      labels:
+        team: athena-ai
+        environment: dev
+      annotations:
+        autoscaling.knative.dev/minScale: "1"
+        autoscaling.knative.dev/maxScale: "10"
+        run.googleapis.com/cpu-throttling: "true"
+        run.googleapis.com/execution-environment: gen2
+        run.googleapis.com/vpc-access-connector: athena-connector
+        run.googleapis.com/vpc-access-egress: all-traffic
+    spec:
+      containerConcurrency: 80
+      timeoutSeconds: 300
+      serviceAccountName: agt-greeter2-dev@devx-cimb-ct-poc.iam.gserviceaccount.com
+      containers:
+        # ':unbuilt' until the first image PR from the BUILD pipeline pins the digest.
+        - image: asia-southeast2-docker.pkg.dev/devx-cimb-ct-poc/athena-docker-repo/aix-agent-greeter2@sha256:32ea2dd924e2cc88b1b1ae6ada670c7db723b2ae86b62a957c960b84726b1924
+          ports:
+            - name: http1
+              containerPort: 8080
+          resources:
+            limits:
+              cpu: "2"
+              memory: 2Gi
+          env:
+            - name: APP_NAME
+              value: aix-agent-greeter2
+            - name: LOG_LEVEL
+              value: INFO
+            - name: LITELLM_BASE_URL
+              value: https://aix-infra-litellm-66036035638.asia-southeast2.run.app
+            - name: DEFAULT_MODEL
+              value: gemini-3.5-flash-sg
+            - name: PROJECT_ID
+              value: devx-cimb-ct-poc
+            # Empty here. deploy-agent.sh sets it at deploy time from the Control
+            # Tower gate answer (release, agent, tier, business unit) so traces carry them.
+            - name: OTEL_RESOURCE_ATTRIBUTES
+              value: ""
+            - name: LITELLM_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: litellm-key-greeter2-dev
+                  key: latest
+          startupProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            failureThreshold: 12
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            periodSeconds: 15

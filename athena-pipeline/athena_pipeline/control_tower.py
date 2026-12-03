@@ -95,7 +95,7 @@ class ControlTowerClient:
         if not settings.ct_api_url and not settings.dry_run:
             raise ControlTowerError("CT_API_URL is required")
         self._settings = settings
-        self._http = http or httpx.Client(timeout=60)
+        self.http = http or httpx.Client(timeout=60)
 
     # ----- build pipeline ----------------------------------------------------
 
@@ -192,6 +192,12 @@ class ControlTowerClient:
             },
         )
 
+    # ----- IaC pipeline ------------------------------------------------------
+
+    def report_environment(self, body: dict[str, Any]) -> dict[str, Any] | None:
+        """Send the Terraform values of one environment (a proposal on the ticket)."""
+        return self._call("POST", "/environment-records", "environment record", body)
+
     # ----- transport ---------------------------------------------------------
 
     def _call(
@@ -212,7 +218,7 @@ class ControlTowerClient:
                 print(textwrap.indent(json.dumps(body, indent=2), "     "))
             return None
         try:
-            response = self._http.request(
+            response = self.http.request(
                 method, url, json=body, headers={**self._auth_headers(), **(headers or {})}
             )
         except httpx.HTTPError as error:

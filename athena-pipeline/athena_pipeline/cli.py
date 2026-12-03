@@ -8,9 +8,14 @@
                          [--config-commit <sha>]
     athena deploy        --env dev --app aix-agent-greeter --config-dir config
                          [--parking-image <registry>/parking@sha256:...]
+    athena set-identity  --env dev --app aix-agent-greeter --record ct-record.json
+                         --config-repo https://github.com/<owner>/cloudrun-athena-dev.git
+    athena report-environment --env dev --app aix-agent-greeter --record ct-record.json
+                         [--iac-commit <sha>]
 
-Exit codes: 0 done, 1 bad input, 2 Control Tower said no, 3 Control Tower refused or
-could not be asked. In advisory mode (CT_GATE_MODE=advisory) 2 and 3 become a warning.
+Exit codes: 0 done, 1 bad input or a gcloud/GitHub call failed, 2 Control Tower said no,
+3 Control Tower refused or could not be asked. In advisory mode (CT_GATE_MODE=advisory)
+2 and 3 become a warning.
 """
 
 import argparse
@@ -19,9 +24,10 @@ from pathlib import Path
 
 import httpx
 
-from athena_pipeline import build_steps, deploy_steps
+from athena_pipeline import build_steps, deploy_steps, iac_steps
 from athena_pipeline.control_tower import Blocked, ControlTowerClient, ControlTowerError
 from athena_pipeline.gcloud import GcloudError
+from athena_pipeline.github import GitHubClient, GitHubError
 from athena_pipeline.inputs import BadInput
 from athena_pipeline.settings import Settings
 
@@ -40,7 +46,7 @@ def main(argv: list[str] | None = None, http: httpx.Client | None = None) -> int
     try:
         ct = ControlTowerClient(settings, http)
         args.run(args, ct, settings)
-    except (BadInput, GcloudError) as error:
+    except (BadInput, GcloudError, GitHubError) as error:
         return _fail(EXIT_BAD_INPUT, str(error))
     except Blocked as error:
         return _stop(settings, EXIT_BLOCKED, str(error))
@@ -91,6 +97,30 @@ def _deploy(args: argparse.Namespace, ct: ControlTowerClient, settings: Settings
     )
 
 
+def _set_identity(args: argparse.Namespace, ct: ControlTowerClient, settings: Settings) -> None:
+    iac_steps.set_identity(
+        GitHubClient(http=ct.http),
+        settings,
+        env=args.env,
+        app=args.app,
+        record_file=Path(args.record),
+        config_repo_url=args.config_repo,
+    )
+
+
+def _report_environment(
+    args: argparse.Namespace, ct: ControlTowerClient, settings: Settings
+) -> None:
+    iac_steps.report_environment(
+        ct,
+        settings,
+        env=args.env,
+        app=args.app,
+        record_file=Path(args.record),
+        iac_commit=args.iac_commit,
+    )
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="athena", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -129,6 +159,24 @@ def _parser() -> argparse.ArgumentParser:
         help="first production deploy only: the parking image, by digest",
     )
     deploy.set_defaults(run=_deploy)
+
+    identity = commands.add_parser(
+        "set-identity", help="write the Terraform account + key secret into the app manifest"
+    )
+    _env_and_app(identity)
+    identity.add_argument("--record", required=True, help="terraform output -json ct_record")
+    identity.add_argument(
+        "--config-repo", required=True, help="GitHub URL of the config repo (cloudrun-athena-<env>)"
+    )
+    identity.set_defaults(run=_set_identity)
+
+    record = commands.add_parser(
+        "report-environment", help="send the Terraform values to Control Tower (a proposal)"
+    )
+    _env_and_app(record)
+    record.add_argument("--record", required=True, help="terraform output -json ct_record")
+    record.add_argument("--iac-commit", help="the Terraform repository commit that was applied")
+    record.set_defaults(run=_report_environment)
     return parser
 
 
