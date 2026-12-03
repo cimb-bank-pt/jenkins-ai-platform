@@ -1,0 +1,62 @@
+@Library('shared-library') _
+
+// PROD entry for a Cloud Run service. A tag X.Y.Z on the app repository asks Control Tower
+// for the approved commit; Control Tower answers with the image that passed testing.
+// Nothing is rebuilt: the image PR on the prod config repository pins that same digest.
+
+properties([
+    parameters([
+        string(name: 'appName', defaultValue: '', description: 'Application (Control Tower repo id AIP/<appName>).'),
+        string(name: 'appGitUrl', defaultValue: '', description: 'Git URL of the application repository.'),
+        string(name: 'appFullVersion', defaultValue: '', description: 'The production tag, e.g. 1.1.0.'),
+        booleanParam(name: 'multiApp', defaultValue: false, description: 'One image, several app folders in the config repo.'),
+        string(name: 'appNames', defaultValue: '', description: 'Comma-separated app folders for multiApp.'),
+        string(name: 'targetConfigRepo', defaultValue: 'https://github.com/rdxtremeity-1/cloudrun-athena-prod.git', description: 'Config repository for the image PR.'),
+        string(name: 'targetRegistryRepo', defaultValue: 'devx-cimb-ct-poc/athena-docker-repo', description: 'Artifact Registry path (project/repo).')
+    ]),
+    pipelineTriggers([
+        GenericTrigger(
+            genericVariables: [
+                [key: 'ref', value: '$.ref'],
+                [key: 'appFullVersion', value: '$.ref', regexpFilter: '^refs/tags/'],
+                [key: 'appGitUrl', value: '$.repository.clone_url'],
+                [key: 'refDeleted', value: '$.deleted']
+            ],
+            genericHeaderVariables: [
+                [key: 'X-GitHub-Event', regexpFilter: '']
+            ],
+            genericRequestVariables: [
+                [key: 'appName', regexpFilter: ''],
+                [key: 'multiApp', regexpFilter: ''],
+                [key: 'appNames', regexpFilter: ''],
+                [key: 'targetConfigRepo', regexpFilter: ''],
+                [key: 'targetRegistryRepo', regexpFilter: '']
+            ],
+            causeString: 'Triggered on $ref',
+            token: env.JOB_NAME,
+            printContributedVariables: true,
+            printPostContent: false,
+            silentResponse: false,
+            // A release tag X.Y.Z with no suffix, never a delete.
+            regexpFilterText: '$x_github_event-$refDeleted-$ref',
+            regexpFilterExpression: '^push-false-refs/tags/\\d+\\.\\d+\\.\\d+$'
+        )
+    ])
+])
+
+// The commit check is a build-account call, so production promotion also runs on the build agent.
+node('athena-aiplatform-nonprod') {
+    checkout scm
+
+    def servicePipeline = load 'pipelines/cloudrun/servicePipeline.groovy'
+    def registryRepo = params.targetRegistryRepo ?: 'devx-cimb-ct-poc/athena-docker-repo'
+
+    servicePipeline 'athena-aiplatform-nonprod', 'prod', params ?: [:], {
+        dockerPushRegistry = [name: 'asia-southeast2-docker.pkg.dev', provider: 'gcp', repo: registryRepo]
+        configRepo = [url: params.targetConfigRepo ?: 'https://github.com/rdxtremeity-1/cloudrun-athena-prod.git']
+        controlTower = [
+            apiUrl: 'https://cimb-tower-api-66036035638.asia-southeast2.run.app',
+            gateMode: 'enforce'
+        ]
+    }
+}

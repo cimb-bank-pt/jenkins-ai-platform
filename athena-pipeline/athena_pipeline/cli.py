@@ -1,0 +1,113 @@
+"""athena: the commands that the pipelines run.
+
+    athena check-commit  --env dev --app aix-agent-greeter --commit <40 hex> [--ref refs/tags/...]
+    athena report-build  --env dev --app aix-agent-greeter --commit <40 hex> --tag staging-v1.0.0
+                         --image <registry>/<app>:<tag> --cases-bucket <bucket>
+                         [--cases evals/cases.yaml]
+
+Exit codes: 0 done, 1 bad input, 2 Control Tower said no, 3 Control Tower refused or
+could not be asked. In advisory mode (CT_GATE_MODE=advisory) 2 and 3 become a warning.
+"""
+
+import argparse
+import sys
+from pathlib import Path
+
+import httpx
+
+from athena_pipeline import build_steps
+from athena_pipeline.build_steps import Blocked
+from athena_pipeline.control_tower import ControlTowerClient, ControlTowerError
+from athena_pipeline.gcloud import GcloudError
+from athena_pipeline.inputs import BadInput
+from athena_pipeline.settings import Settings
+
+EXIT_DONE = 0
+EXIT_BAD_INPUT = 1
+EXIT_BLOCKED = 2
+EXIT_REFUSED = 3
+
+
+def main(argv: list[str] | None = None, http: httpx.Client | None = None) -> int:
+    args = _parser().parse_args(argv)
+    try:
+        settings = Settings.from_env()
+    except ValueError as error:
+        return _fail(EXIT_BAD_INPUT, str(error))
+    try:
+        ct = ControlTowerClient(settings, http)
+        args.run(args, ct, settings)
+    except (BadInput, GcloudError) as error:
+        return _fail(EXIT_BAD_INPUT, str(error))
+    except Blocked as error:
+        return _stop(settings, EXIT_BLOCKED, str(error))
+    except ControlTowerError as error:
+        return _stop(settings, EXIT_REFUSED, str(error))
+    return EXIT_DONE
+
+
+def _check_commit(args: argparse.Namespace, ct: ControlTowerClient, settings: Settings) -> None:
+    build_steps.check_commit(
+        ct, settings, env=args.env, app=args.app, commit=args.commit, git_ref=args.ref
+    )
+
+
+def _report_build(args: argparse.Namespace, ct: ControlTowerClient, settings: Settings) -> None:
+    build_steps.report_build(
+        ct,
+        settings,
+        env=args.env,
+        app=args.app,
+        commit=args.commit,
+        tag=args.tag,
+        image=args.image,
+        cases_file=Path(args.cases),
+        cases_bucket=args.cases_bucket,
+    )
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="athena", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    commands = parser.add_subparsers(required=True, metavar="COMMAND")
+
+    check = commands.add_parser("check-commit", help="ask Control Tower before a build")
+    _common(check)
+    check.add_argument("--ref", help="the Git ref, for example refs/tags/staging-v1.0.0")
+    check.set_defaults(run=_check_commit)
+
+    report = commands.add_parser("report-build", help="report the built image to Control Tower")
+    _common(report)
+    report.add_argument("--tag", help="the image tag, for example staging-v1.0.0")
+    report.add_argument(
+        "--image", required=True, help="<registry>/<app>:<tag> to read the digest of"
+    )
+    report.add_argument("--cases", default="evals/cases.yaml", help="the eval cases file")
+    report.add_argument("--cases-bucket", required=True, help="bucket for the eval cases")
+    report.set_defaults(run=_report_build)
+    return parser
+
+
+def _common(command: argparse.ArgumentParser) -> None:
+    command.add_argument("--env", required=True, choices=["dev", "uat", "prod"])
+    command.add_argument("--app", required=True, help="for example aix-agent-greeter")
+    command.add_argument("--commit", required=True, help="the full 40-character Git commit ID")
+
+
+def _fail(code: int, message: str) -> int:
+    sys.stdout.flush()  # keep the step's log lines before the error line
+    print(f"ERROR: {message}", file=sys.stderr)
+    return code
+
+
+def _stop(settings: Settings, code: int, message: str) -> int:
+    """Block in enforce mode. Only warn in advisory mode."""
+    if settings.gate_mode == "advisory":
+        print(f"WARNING (advisory mode, not blocking): {message}", file=sys.stderr)
+        return EXIT_DONE
+    return _fail(code, message)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
