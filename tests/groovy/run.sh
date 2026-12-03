@@ -18,4 +18,9 @@ while IFS= read -r f; do
   files+=("${tmp}/$(echo "${f}" | tr '/' '_')")
 done < <(ls Jenkinsfile-* */Jenkinsfile-*; find pipelines shared-library -name '*.groovy')
 groovy tests/groovy/Check.groovy "${files[@]}"
+# Jenkins pipelines (CPS) reject syntax that plain Groovy accepts. Spread (*.) is one of them.
+if grep -nE '\*\.[a-zA-Z]' Jenkinsfile-* */Jenkinsfile-* $(find pipelines shared-library -name '*.groovy') | grep -vE ':\s*//'; then
+  echo "FAIL  spread operator (*.) is not supported in Jenkins pipelines"; exit 1
+fi
+echo "ok    no spread operator"
 groovy tests/groovy/FlowTest.groovy .

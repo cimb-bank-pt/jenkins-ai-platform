@@ -41,7 +41,9 @@ return { String agentLabel, String pipelineEnvironment, Map params, body ->
         stage('Generate Cloud Run Deployment PR') {
             // multiApp: one image goes into several app folders (bank feature). Control Tower
             // checks the image's own app (appName); the other folders follow that decision.
-            def appFolders = params.multiApp ? params.appNames.split(',')*.trim() : [env.appName]
+            // No spread operator (*.) here: Jenkins pipelines (CPS) do not support it.
+            def multiApp = (params.multiApp as String) == 'true'
+            def appFolders = multiApp ? params.appNames.split(',').collect { it.trim() } : [env.appName]
             for (String appFolder in appFolders) {
                 cloudrunPrPipeline([
                     credentialsId: 'github-token',
