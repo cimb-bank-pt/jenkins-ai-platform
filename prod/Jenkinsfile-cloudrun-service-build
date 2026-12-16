@@ -57,7 +57,7 @@ node('athena-aiplatform-nonprod') {
         dockerPushRegistry = [name: 'asia-southeast2-docker.pkg.dev', provider: 'gcp', repo: registryRepo]
         configRepo = [url: configRepoUrl]
         controlTower = [
-            apiUrl: 'https://cimb-tower-api-66036035638.asia-southeast2.run.app',
+            apiUrl: 'https://ct-api-66036035638.asia-southeast2.run.app',
             gateMode: 'enforce'
         ]
     }

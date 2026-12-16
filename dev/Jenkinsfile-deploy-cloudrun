@@ -53,7 +53,7 @@ node('athena-deploy-nonprod') {
             credentialsId: 'github-token',
             commit_hash: params.commit_hash,
             controlTower: [
-                apiUrl: 'https://cimb-tower-api-66036035638.asia-southeast2.run.app',
+                apiUrl: 'https://ct-api-66036035638.asia-southeast2.run.app',
                 gateMode: 'enforce'
             ]
         ])
