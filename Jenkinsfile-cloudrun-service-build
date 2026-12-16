@@ -75,7 +75,7 @@ node('athena-aiplatform-nonprod') {
         configRepo = [url: configRepoUrl]
 
         controlTower = [
-            apiUrl: 'https://cimb-tower-api-66036035638.asia-southeast2.run.app',
+            apiUrl: 'https://ct-api-66036035638.asia-southeast2.run.app',
             gateMode: 'enforce',
             evalCasesBucket: 'devx-cimb-ct-poc-ct-eval-cases'
         ]
